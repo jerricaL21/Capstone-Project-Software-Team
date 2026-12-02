@@ -128,7 +128,7 @@ def detect_hardware():
 st.set_page_config(page_title="Davis Lab Redesign", layout="wide")
 
 # UI Header
-st.title("CaM-RyR2 Protein Redesign Portal")
+st.title("Protein Redesign Portal")
 st.markdown("""
 **Status:** Unified Workflow v1.0 (Draft)  
 *Meeting ISO/IEC 25010:2023 Efficiency Standards*
@@ -400,7 +400,7 @@ elif workflow_step == "1. Data Input":
                 cam_chain, ligand_chain = None, None
             elif needs_choice:
                 st.warning(
-                    "Multiple chains detected (or CaM could not be resolved automatically). "
+                    "Multiple chains detected. "
                     "Please select which chain is the **main protein chain** and which is the "
                     "**ligand/partner chain**."
                 )
@@ -696,12 +696,12 @@ elif workflow_step == "2. OSPREY Execution":
     if st.session_state.get("active_combo"):
         st.caption(f"Chain pairing: **{st.session_state['active_combo']}** "
                    "(change it in Step 1 to work on another pairing).")
-
+    
     json_path = st.session_state.get("json_path", None)
     pdb_path  = st.session_state.get("path", None)
 
     if not json_path or not pdb_path:
-        st.warning("Please complete Step 1 (Run Analysis) first.")
+        st.warning("Please complete Steps 1 and 2 first.")
         st.stop()
 
     import json as jsonlib
@@ -711,67 +711,79 @@ elif workflow_step == "2. OSPREY Execution":
         
     col1, col2 = st.columns(2)
     with col1:
-        st.subheader("Design Sites")
-
+        st.subheader("Design Site")
+        
         prev_targets = st.session_state.get("step3_target_res", [])
-        if isinstance(prev_targets, str):      # older sessions stored a single residue
+        if isinstance(prev_targets, str):
             prev_targets = [prev_targets]
 
         scanned = st.session_state.get("scanned_residues", [])
+
+        # ── Residue Selection ───────────────────────────────────────────────
+        def toggle_select_all_residues():
+            if st.session_state["select_all_res_key"]:
+                st.session_state["target_residues_key"] = residues
+            else:
+                st.session_state["target_residues_key"] = []
+
+        st.checkbox("Select All Residues", key="select_all_res_key", on_change=toggle_select_all_residues)
+
         target_residues = st.multiselect(
             "Select Residues to Mutate",
             options=residues,
             default=[r for r in prev_targets if r in residues],
+            key="target_residues_key",
             format_func=lambda r: f"{r}  ✅ scanned" if r in scanned else r,
         )
         if scanned:
             st.caption(f"Already scanned this session: {', '.join(scanned)}. "
-                       "Selecting more residues keeps adding to the results.")
+                       "Pick additional residues to keep adding to the results.")
 
-        # The selection changed: clear the amino acid picks and the previous run's results
+        # Reset saved mutations if target residues change
         if prev_targets != target_residues:
             st.session_state["saved_mutations"] = []
             st.session_state.pop("step3_result", None)
             st.session_state["step3_done"] = False
         st.session_state["step3_target_res"] = target_residues
 
-        all_aa_options = ['ALA', 'VAL', 'ILE', 'LEU', 'MET', 'PHE', 'TRP', 'GLU', 'TYR', 'ASP', 'ARG', 'ASN', 'CYS', 'GLN', 'GLY', 'HIS', 'LYS', 'SER', 'THR']
+        # ── Amino Acid Selection (Wild-type filtering removed) ──────────────
+        mutation_options = [
+            'ALA', 'VAL', 'ILE', 'LEU', 'MET', 'PHE', 'TRP', 'GLU', 'TYR',
+            'ASP', 'ARG', 'ASN', 'CYS', 'GLN', 'GLY', 'HIS', 'LYS', 'SER', 'THR'
+        ]
 
-        # Hide any amino acid that is wild type at one of the selected residues.
-        # Each residue is filtered again inside the run loop, so a site never gets
-        # offered its own wild type even when several residues are selected.
-        wt_three_letters = set()
-        for res in target_residues:
-            wt_3 = AA_1TO3.get(res[-1].upper()) if res else None
-            if wt_3:
-                wt_three_letters.add(wt_3)
+        def toggle_select_all_aa():
+            if st.session_state["select_all_aa_key"]:
+                st.session_state["mutations_key"] = mutation_options
+            else:
+                st.session_state["mutations_key"] = []
 
-        mutation_options = [aa for aa in all_aa_options if aa not in wt_three_letters]
+        st.checkbox("Select All Amino Acids", key="select_all_aa_key", on_change=toggle_select_all_aa)
 
         mutations = st.multiselect(
-            "Select Amino Acids", mutation_options,
+            "Select Amino Acids",
+            options=mutation_options,
             default=[m for m in st.session_state.get("saved_mutations", []) if m in mutation_options],
+            key="mutations_key"
         )
 
     with col2:
         st.subheader("Parameters")
+        
+        # Hardware Detection & Safe Defaults
         hw = detect_hardware()
         ram_txt = f"{hw['ram_mib'] / 1024:.1f} GiB RAM" if hw["ram_mib"] else "RAM unknown"
         st.caption(f"Detected on this computer: {hw['cores']} CPU threads, {ram_txt}, "
                    f"{hw['gpus']} NVIDIA GPU(s).")
 
         epsilon = st.slider("K* Precision (Epsilon)", 0.01, 1.0, st.session_state.get("saved_epsilon", 0.99))
-
-        # Saved values (from earlier on this page) win; otherwise use the detected value.
-        # Everything is clamped to what this machine actually has.
+        
         max_cores = hw["cores"]
-        cores = st.number_input("CPU Cores", 1, max_cores,
-                                min(st.session_state.get("saved_cores", max_cores), max_cores))
+        cores = st.number_input("CPU Cores", 1, max_cores, min(st.session_state.get("saved_cores", max_cores), max_cores))
 
         if hw["gpus"] > 0:
             gpus = st.number_input("GPUs", min_value=0, max_value=hw["gpus"],
-                                   value=min(st.session_state.get("saved_gpus", hw["gpus"]), hw["gpus"]),
-                                   step=1)
+                                   value=min(st.session_state.get("saved_gpus", hw["gpus"]), hw["gpus"]), step=1)
         else:
             gpus = 0
             st.info("No NVIDIA GPU detected — OSPREY will run on CPU only.")
@@ -787,19 +799,17 @@ elif workflow_step == "2. OSPREY Execution":
             max_heap = max(1024, hw["ram_mib"])
             default_heap = hw["heap_mib"]
         else:
-            st.warning("Could not detect this computer's RAM. Set the heap size by hand "
-                       "(about 70% of your RAM is a good starting point).")
             max_heap, default_heap = 500000, 4096
+            
         heap_size = st.number_input("Heap Size (MiB)", 1024, max_heap,
                                     min(st.session_state.get("saved_heap", default_heap), max_heap))
 
-        # Garbage space is carved out of the heap, so it must stay below it
         max_garbage = max(512, heap_size // 2)
         default_garbage = hw["garbage_mib"] or max(512, (heap_size // 8) // 256 * 256)
         garbage_size = st.number_input("Garbage Size (MiB)", 512, max_garbage,
                                        min(st.session_state.get("saved_garbage", default_garbage), max_garbage))
 
-    # Remember the current inputs so they are still here when you come back to this step
+    # Remember current inputs
     st.session_state.update({
         "saved_mutations": mutations,
         "saved_epsilon":   epsilon,
@@ -815,38 +825,26 @@ elif workflow_step == "2. OSPREY Execution":
         if not target_residues:
             st.error("❌ Please select at least one residue to mutate.")
             st.stop()
-        #-------At least one amino acid must be selected----#
         if not mutations:
             st.error("❌ Please select at least one amino acid before running OSPREY.")
             st.stop()
 
         all_generated_scripts = []
-        all_run_results       = []
-        total_residues        = len(target_residues)
+        all_run_results = []
+        total_residues = len(target_residues)
 
         try:
-            # -- Progress tracking across the whole batch --------------------
             progress_bar = st.progress(0.0)
-            status_text  = st.empty()
+            status_text = st.empty()
 
             for idx, res in enumerate(target_residues, start=1):
                 progress_ratio = idx / total_residues
                 status_text.info(
-                    f"⏳ Processing residue **{res}** "
-                    f"({idx}/{total_residues} — {int((idx - 1) / total_residues * 100)}% complete)"
+                    f"⏳ Processing residue **{res}** ({idx}/{total_residues} — "
+                    f"{int((idx - 1) / total_residues * 100)}% complete)"
                 )
 
-                # A residue is never mutated to its own wild type
-                res_wt_letter = res[-1].upper()
-                res_wt_3      = AA_1TO3.get(res_wt_letter)
-                res_mutations = [aa for aa in mutations if aa != res_wt_3]
-
-                if not res_mutations:
-                    st.warning(f"Skipping {res}: Selected mutations match wild-type.")
-                    progress_bar.progress(progress_ratio)
-                    continue
-
-                with st.spinner(f"Generating OSPREY script for residue {res}..."):
+                with st.spinner(f"Generating OSPREY script for {res}..."):
                     generated = logic3.create_folders_and_files(
                         json_path, pdb_path,
                         epsilon=epsilon,
@@ -856,23 +854,22 @@ elif workflow_step == "2. OSPREY Execution":
                         heap_size=int(heap_size),
                         garbage_size=int(garbage_size),
                         target_residue=res,
-                        amino_acids=res_mutations,
+                        amino_acids=mutations
                     )
                     all_generated_scripts.extend(generated)
 
-                with st.spinner(f"Running OSPREY simulation for residue {res} (this may take a while)..."):
+                with st.spinner(f"Running OSPREY for {res} (this may take a while)..."):
                     run_results = logic3.run_osprey_scripts(generated)
                     all_run_results.extend(run_results)
 
-                # Save this residue's stdout into its own folder - logic4 reads these files
+                # Save stdout into each residue's folder for Step 4
                 for r in run_results:
                     if r.get("stdout"):
                         out_dir = os.path.dirname(os.path.abspath(r["script"]))
                         with open(os.path.join(out_dir, "osprey_stdout.txt"), "w", encoding="utf-8") as f:
                             f.write(r["stdout"])
 
-                # Record the residue as scanned as soon as its own run succeeds, so a
-                # later failure in the batch does not discard the residues that worked
+                # Incrementally save successful residues right away
                 if run_results and all(("error" not in r) and r["returncode"] == 0 for r in run_results):
                     done = list(st.session_state.get("scanned_residues", []))
                     if res not in done:
@@ -884,7 +881,7 @@ elif workflow_step == "2. OSPREY Execution":
 
                 progress_bar.progress(progress_ratio)
 
-            status_text.success(f"✅ Finished running all {total_residues} selected residue(s)!")
+            status_text.success(f"✅ Finished processing {total_residues} residue(s)!")
 
             st.session_state["osprey_scripts"] = all_generated_scripts
             st.session_state["step3_result"] = {
@@ -892,22 +889,23 @@ elif workflow_step == "2. OSPREY Execution":
                 "generated":   all_generated_scripts,
                 "run_results": all_run_results,
             }
-            st.session_state["step3_done"] = all(
-                ("error" not in r) and r["returncode"] == 0 for r in all_run_results
-            ) if all_run_results else False
+            st.session_state["step3_done"] = (
+                bool(all_run_results)
+                and all(("error" not in r) and r["returncode"] == 0 for r in all_run_results)
+            )
 
         except ValueError as e:
             st.error(f"❌ Setup error: {e}")
             st.stop()
 
-    # -- Show the latest runs (persists when you leave and return) ------------
+    # ── Show latest run results ───────────────────────────────────────────
     res3 = st.session_state.get("step3_result")
     if res3:
         ran_for = res3.get("target_res", [])
         if isinstance(ran_for, str):
             ran_for = [ran_for]
-        st.success(f"{len(res3['generated'])} OSPREY script(s) generated across "
-                   f"{len(ran_for)} residue(s)!")
+        st.success(f"{len(res3['generated'])} OSPREY script(s) generated across {len(ran_for)} residue(s)!")
+        
         with st.expander("View generated script files"):
             for f in res3["generated"]:
                 st.write(f"• {f}")
@@ -920,13 +918,14 @@ elif workflow_step == "2. OSPREY Execution":
             else:
                 st.success(f"✅ {r['script']} completed")
                 if r["stdout"]:
-                    with st.expander(f"View output for {os.path.basename(r['script'])}"):
+                    with st.expander(f"View output ({os.path.basename(r['script'])})"):
                         st.code(r["stdout"])
 
     scanned_now = st.session_state.get("scanned_residues", [])
     if scanned_now:
-        st.info(f"✅ Scanned so far: {', '.join(scanned_now)}. Select more residues above "
-                "to add to them, or go to Results to see everything scanned so far.")
+        st.info(f"✅ Scanned so far: {', '.join(scanned_now)}. Choose more residues above to add them, "
+                "or go to Results to see everything scanned so far.")
+    
     next_step_button("3. Results & Analytics", "Click to head to Results & Analytics",
                      ready=bool(scanned_now))
 
@@ -1064,7 +1063,6 @@ elif workflow_step == "3. Results & Analytics":
                 "LEU", "LYS", "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL",
             ]
 
-            # Try parsing for missing amino acid tab if standard format exists
             has_parsed_missing = False
             try:
                 raw = summary_table.copy()
@@ -1108,18 +1106,28 @@ elif workflow_step == "3. Results & Analytics":
                 has_parsed_missing = False
 
             if has_parsed_missing:
-                tab1, tab2, tab3 = st.tabs(["Summary Table", "Raw ΔK* Matrix", "Missing Amino Acids"])
+                tab1, tab2, tab3 = st.tabs(["Residue Breakdown (Dropdowns)", "Raw ΔK* Matrix", "Missing Amino Acids"])
+                
                 with tab1:
-                    st.write("All tested mutations and their absolute K* scores:")
-                    st.dataframe(
-                        tidy_summary,
-                        use_container_width=True,
-                        hide_index=True,
-                        column_config={"Log10 Score": st.column_config.NumberColumn(format="%.3f")},
-                    )
+                    st.write("Click on any residue site below to expand and view its tested amino acid mutations and scores:")
+                    
+                    # Group data by each unique residue site
+                    for site_name, group_df in tidy_summary.groupby("Residue Site", sort=False):
+                        wt_aa = group_df["WT"].iloc[0] if not group_df.empty else ""
+                        num_tested = len(group_df)
+                        
+                        with st.expander(f"📍 Residue Site: {site_name}  ({num_tested} mutations tested)"):
+                            st.dataframe(
+                                group_df[["Mutation", "Log10 Score"]].reset_index(drop=True),
+                                use_container_width=True,
+                                hide_index=True,
+                                column_config={"Log10 Score": st.column_config.NumberColumn(format="%.3f")},
+                            )
+                
                 with tab2:
                     st.write("ΔK* matrix (0.000 = Wild-Type reference):")
                     st.dataframe(pivot_delta.style.format("{:.3f}").background_gradient(cmap='Purples'), use_container_width=True)
+                
                 with tab3:
                     st.write("Standard amino acids not represented in the summary table:")
                     if missing_globally:
