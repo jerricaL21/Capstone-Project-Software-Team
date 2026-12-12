@@ -1,4 +1,5 @@
 import subprocess
+import sys
 import json
 import glob
 import os
@@ -208,8 +209,15 @@ def run_prppi(pdb_path, cutoff=5.0, groups=None, cam_info=None,
 
     print(f"Using side_1={side_1}, side_2={side_2}")
 
-    cmd = [
-        "prppi", pdb_path,
+    # Inside the packaged app there is no prppi.exe on the client's PC, so ask
+    # the app itself to run PRPPI (see run_app.py, "--entry-point" mode).
+    if getattr(sys, "frozen", False):
+        prppi_cmd = [sys.executable, "--entry-point", "prppi"]
+    else:
+        prppi_cmd = ["prppi"]
+
+    cmd = prppi_cmd + [
+        pdb_path,
         "--side_1", str(side_1),
         "--side_2", str(side_2),
         "--cutoff", str(cutoff),
