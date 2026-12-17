@@ -85,6 +85,13 @@ def ensure_pymol(force: bool = False, check_only: bool = False) -> bool:
         print("Check-only mode: not installing.")
         return False
 
+    # Inside the packaged app (PyInstaller), PyMOL is already bundled and there is
+    # no pip. sys.executable is the app's own .exe there, so running
+    # "<exe> -m pip install" would just start another copy of the app.
+    if getattr(sys, "frozen", False):
+        print("Packaged app: PyMOL should be bundled; skipping pip install.")
+        return False
+
     print(f"Attempting: pip install {PACKAGE_NAME} into {sys.executable} ...")
     ok = _pip_install(PACKAGE_NAME, upgrade=force)
 
