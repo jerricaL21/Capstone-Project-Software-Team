@@ -23,7 +23,7 @@ Notes
 Dependencies
 ------------
   pip install pdbfixer openmm
-  PyMOL (pymol2 or pymol) — used for rotamer selection during PDB repair
+  PyMOL (pymol2 or pymol) — already required by logic6.py / Step 5
 """
 
 import os
@@ -218,35 +218,6 @@ def repair_structure_pdbfixer(
 _HIS_LIKE = {"HIE": "HIS", "HID": "HIS", "HIP": "HIS"}
 
 
-def _start_pymol_session():
-    """Return (cmd, stop_fn) using whichever PyMOL Python API is importable."""
-    try:
-        import pymol2
-        session = pymol2.PyMOL()
-        session.start()
-        return session.cmd, session.stop
-    except ImportError:
-        pass
-
-    try:
-        import pymol
-        from pymol import cmd as pymol_cmd
-        if not getattr(pymol, "_logic5_launched", False):
-            pymol.finish_launching(["pymol", "-qc"])  # -q quiet, -c no GUI
-            pymol._logic5_launched = True
-        return pymol_cmd, (lambda: None)
-    except ImportError as e:
-        import sys
-        raise ImportError(
-            "Could not import a PyMOL Python API ('pymol2' or 'pymol') in "
-            f"this interpreter:\n  {sys.executable}\n\n"
-            "PyMOL is used to pick rotamers when repairing a PDB. This usually means "
-            "PyMOL is installed in a DIFFERENT Python environment than the one running "
-            "this app.\n  - launch the app with run_app.bat (uses the pymol-env conda env)\n"
-            f"  - or install it here: {sys.executable} -m pip install pymol-open-source"
-        ) from e
-
-
 def optimize_rotamers_pymol(pdb_path: str, residues: list, output_path: Optional[str] = None):
     """
     Parameters
@@ -259,6 +230,8 @@ def optimize_rotamers_pymol(pdb_path: str, residues: list, output_path: Optional
     -------
     (output_path, log_lines)
     """
+    from logic6 import _start_pymol_session   # reuse the PyMOL session helper
+
     if output_path is None:
         p = Path(pdb_path)
         output_path = str(p.parent / f"{p.stem}_rotamers.pdb")
@@ -419,4 +392,4 @@ def get_inspection_report(pdb_path: str) -> dict:
     Convenience wrapper: returns the inspection dict for display in the GUI.
     Called in Step 1 of gui.py after the PDB is uploaded.
     """
-    return inspect_pdb(pdb_path)
+    return inspect_pdb(pdb_path)
