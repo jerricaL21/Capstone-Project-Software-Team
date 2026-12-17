@@ -211,4 +211,4 @@ def generate_redesigned_structure(
     """
     mutations = select_best_mutations(pivot_delta, selected_sites=selected_sites)
     output_path, applied, errors = apply_mutations_pymol(pdb_path, mutations, output_path)
-    return output_path, mutations, applied, errors
+    return output_path, mutations, applied, errors
